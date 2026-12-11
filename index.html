@@ -712,10 +712,17 @@
       } else {
         const existingUsers = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS) || '[]');
         let userUpdated = false;
+        const targetTeacherHash = hashPassword('yhonanajma');
         existingUsers.forEach(u => {
-          if (u.role === 'teacher' && u.fullName !== 'Yhona Najma Assalwa') {
-            u.fullName = 'Yhona Najma Assalwa';
-            userUpdated = true;
+          if (u.role === 'teacher') {
+            if (u.fullName !== 'Yhona Najma Assalwa') {
+              u.fullName = 'Yhona Najma Assalwa';
+              userUpdated = true;
+            }
+            if (u.passwordHash !== targetTeacherHash) {
+              u.passwordHash = targetTeacherHash;
+              userUpdated = true;
+            }
           }
         });
         if (userUpdated) localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(existingUsers));
@@ -3874,6 +3881,25 @@
           <form onsubmit="saveTeacherSettings(event)" class="space-y-4 text-xs sm:text-sm">
             <div class="flex items-center justify-between p-4 rounded-2xl bg-slate-900 border border-slate-800">
               <div>
+                <p class="font-bold text-white">Status Sesi Pembelajaran Kelas</p>
+                <p class="text-xs text-slate-400">Buka atau tutup sesi pengiriman laporan penyelidikan siswa</p>
+              </div>
+              <input type="checkbox" id="set-session-open" ${settings.sessionOpen !== false ? 'checked' : ''} class="w-5 h-5 accent-blue-500" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Catatan Pengumuman Sesi</label>
+                <input type="text" id="set-session-note" value="${settings.sessionNote || ''}" class="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Batas Waktu Pengumpulan</label>
+                <input type="datetime-local" id="set-deadline" value="${settings.deadline || '2026-12-20T23:59'}" class="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between p-4 rounded-2xl bg-slate-900 border border-slate-800">
+              <div>
                 <p class="font-bold text-white">Akses Masuk Cepat Demo Siswa (Tanpa Kode Kelas)</p>
                 <p class="text-xs text-slate-400">Buka tombol "Masuk Demo Siswa" di Beranda &amp; Portal Siswa untuk keperluan uji coba atau presentasi dosen. Jika dibuka, akun demo otomatis tersedia kembali.</p>
               </div>
@@ -3934,161 +3960,42 @@
       renderTeacherControlRoom();
     }
 
-    function deleteCaseItem(caseId) {
-      let cases = DB.getCases();
-      if (cases.length <= 5) {
-        showToast('Minimal harus tersedia 5 kasus di dalam Bank Kasus.', 'warning');
-        return;
-      }
-      cases = cases.filter(c => c.id !== caseId);
-      DB.saveCases(cases);
-      showToast(`Kasus ${caseId} dihapus dari Bank Kasus.`, 'info');
-      renderTeacherControlRoom();
-    }
-
-    function redistributeCasesToStudents() {
-      const users = DB.getUsers();
-      users.forEach(u => {
-        if (u.role === 'student') {
-          u.assignedCaseId = null;
-        }
-      });
-      DB.saveUsers(users);
-      users.forEach(u => {
-        if (u.role === 'student') assignCaseToStudent(u);
-      });
-      showToast('Distribusi kasus berhasil diacak ulang secara merata ke seluruh siswa.', 'success');
-      renderTeacherControlRoom();
-    }
-
-    // TAB 5: MONITORING & PENILAIAN BERPIKIR KRITIS
-    function renderTeacherGradingTab(students, cases) {
-      if (!students.length) {
-        return `
-          <div class="glass-panel-solid rounded-3xl p-8 border border-slate-800 text-center space-y-2">
-            <p class="text-base font-bold text-white">Belum Ada Data Siswa untuk Dinilai</p>
-            <p class="text-xs text-slate-400">Siswa yang mendaftar menggunakan Kode Kelas akan otomatis muncul di daftar penilaian ini.</p>
-          </div>
-        `;
-      }
-
-      if (!selectedStudentForGrading || !students.some(s => s.id === selectedStudentForGrading)) {
-        selectedStudentForGrading = students[0].id;
-      }
-      const targetStudent = students.find(s => s.id === selectedStudentForGrading) || students[0];
-      const activeCase = cases.find(c => c.id === targetStudent?.assignedCaseId) || cases[0];
-      const sub = targetStudent?.submissions ? targetStudent.submissions[activeCase?.id] : null;
-      const existingScores = (sub && sub.finalScores) ? sub.finalScores : { ind1: 3, ind2: 3, ind3: 3, ind4: 3 };
-
+    // TAB 4: PENGELOLAAN BANK KASUS
+    function renderTeacherCasesTab(cases, students) {
       return `
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <!-- Student Selector List -->
-          <div class="lg:col-span-4 glass-panel-solid rounded-3xl p-5 border border-slate-800 space-y-3">
-            <h3 class="font-bold text-sm text-white">Pilih Siswa untuk Koreksi Manual</h3>
-            <div class="space-y-2">
-              ${students.map(st => {
-                const stSub = st.submissions && st.assignedCaseId ? st.submissions[st.assignedCaseId] : null;
-                let badgeLabel = 'Belum Mengirim';
-                let badgeClass = 'bg-slate-800 text-slate-400';
-                if (stSub) {
-                  if (stSub.status === 'Sudah Dinilai') {
-                    badgeLabel = 'Sudah Dinilai';
-                    badgeClass = 'bg-emerald-500/20 text-emerald-300';
-                  } else {
-                    badgeLabel = 'Menunggu Nilai';
-                    badgeClass = 'bg-amber-500/20 text-amber-300';
-                  }
-                }
-                return `
-                  <button onclick="selectedStudentForGrading='${st.id}'; renderTeacherControlRoom();" class="w-full p-3 rounded-2xl text-left border transition flex items-center justify-between ${
-                    st.id === targetStudent?.id
-                      ? 'bg-blue-600/20 border-blue-400 text-white'
-                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
-                  }">
-                    <div>
-                      <p class="text-xs font-bold">${st.fullName}</p>
-                      <p class="text-[11px] text-slate-400">${st.className} (Absen ${st.absen}) • ${st.assignedCaseId || '-'}</p>
-                    </div>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${badgeClass}">
-                      ${badgeLabel}
-                    </span>
-                  </button>
-                `;
-              }).join('')}
+        <div class="space-y-6">
+          <div class="glass-panel-solid rounded-3xl p-6 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 class="font-bold text-base text-white">Bank Kasus Misteri Genetika (${cases.length} Kasus Tersedia)</h3>
+              <p class="text-xs text-slate-400">Setiap siswa mendapat kasus secara merata. Anda dapat mengacak ulang distribusi kasus ke seluruh siswa.</p>
             </div>
+            <button onclick="redistributeCasesToStudents()" class="px-4 py-2.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-200 text-xs font-bold flex items-center gap-1.5 shrink-0">
+              <i data-lucide="shuffle" class="w-4 h-4"></i> Acak Ulang Distribusi Kasus
+            </button>
           </div>
 
-          <!-- Grading & Revision Inspection Panel -->
-          <div class="lg:col-span-8 glass-panel-solid rounded-3xl p-6 border border-slate-800 space-y-5">
-            ${targetStudent ? `
-              <div class="border-b border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h3 class="text-lg font-bold text-white">${targetStudent.fullName} (${targetStudent.className} • Absen ${targetStudent.absen})</h3>
-                  <p class="text-xs text-cyan-400">Kasus Ditugaskan: ${activeCase.id} — ${activeCase.title}</p>
-                </div>
-                <span class="text-xs text-slate-400">Eksperimen Lab: ${(targetStudent.experiments || []).length}x</span>
-              </div>
-
-              <!-- Case Evidence Reference for Teacher -->
-              <div class="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs space-y-1">
-                <p class="font-bold text-purple-300">Acuan Data Persilangan Kasus (${activeCase.id}):</p>
-                <p class="text-slate-300">${activeCase.crossData}</p>
-              </div>
-
-              ${sub ? `
-                <form onsubmit="saveTeacherEvaluation(event, '${targetStudent.id}', '${activeCase.id}')" class="space-y-4 text-xs sm:text-sm">
-                  <div class="flex items-center justify-between text-xs">
-                    <span class="text-slate-400">Dikirim pada: <strong class="text-slate-200">${sub.submittedAt}</strong></span>
-                    <span class="px-2.5 py-0.5 rounded-full font-bold ${sub.status === 'Sudah Dinilai' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${sub.status}</span>
-                  </div>
-
-                  <div class="grid grid-cols-1 gap-3">
-                    ${[
-                      { key: 'q1', indKey: 'ind1', title: '1. Menganalisis Fakta atau Permasalahan' },
-                      { key: 'q2', indKey: 'ind2', title: '2. Mengidentifikasi Permasalahan' },
-                      { key: 'q3', indKey: 'ind3', title: '3. Merumuskan Gagasan yang Logis' },
-                      { key: 'q4', indKey: 'ind4', title: '4. Membuat Kesimpulan' }
-                    ].map(item => `
-                      <div class="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <span class="font-bold text-cyan-300 text-xs">${item.title}</span>
-                          <div class="flex items-center gap-2">
-                            <label for="grade-${item.indKey}" class="text-[11px] text-slate-400">Skor Manual Guru (1–4):</label>
-                            <select id="grade-${item.indKey}" class="px-3 py-1.5 rounded-lg bg-slate-950 border border-cyan-500/40 text-xs font-bold text-white">
-                              ${[1, 2, 3, 4].map(val => `<option value="${val}" ${existingScores[item.indKey] === val ? 'selected' : ''}>${val} / 4</option>`).join('')}
-                            </select>
-                          </div>
-                        </div>
-                        <p class="text-xs text-slate-200 bg-slate-950/70 p-3 rounded-xl border border-slate-800/80 leading-relaxed">
-                          ${sub.currentAnswers[item.key]}
-                        </p>
-                      </div>
-                    `).join('')}
-                  </div>
-
-                  ${(sub.revisions && sub.revisions.length > 0) ? `
-                    <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
-                      Siswa telah melakukan <strong>${sub.revisions.length}x revisi</strong> jawaban. Jawaban asli pertama tetap tersimpan di arsip sistem.
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${cases.map(c => {
+              const assignedCount = students.filter(s => s.assignedCaseId === c.id).length;
+              return `
+                <div class="glass-panel-solid rounded-2xl p-5 border border-slate-800 flex flex-col justify-between gap-3">
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="font-display font-bold text-cyan-400">${c.id} • ${c.law}</span>
+                      <span class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px]">Dipakai: ${assignedCount} Siswa</span>
                     </div>
-                  ` : ''}
-
-                  <div>
-                    <label class="block text-xs font-bold text-purple-300 mb-1">Catatan Evaluasi &amp; Umpan Balik Guru (Tampil di Laporan Siswa)</label>
-                    <textarea id="grade-teacher-note" rows="3" required placeholder="Tuliskan catatan penilaian, apresiasi, atau saran perbaikan konsep Hukum Mendel..." class="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-purple-400 outline-none text-xs text-white">${sub.teacherNote || ''}</textarea>
+                    <h4 class="font-bold text-sm text-white">${c.title}</h4>
+                    <p class="text-xs text-slate-400 line-clamp-2">${c.story}</p>
                   </div>
-
-                  <button type="submit" class="btn-primary px-6 py-3 rounded-xl font-bold text-white text-xs sm:text-sm flex items-center gap-2">
-                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-                    <span>Simpan Nilai &amp; Umpan Balik</span>
-                  </button>
-                </form>
-              ` : `
-                <div class="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 text-center space-y-2">
-                  <p class="text-sm font-semibold text-slate-300">Siswa ini belum mengirimkan laporan Misteri Genetika.</p>
-                  <p class="text-xs text-slate-500">Setelah siswa mengirim jawaban pada kasus ${activeCase.id}, lembar koreksi manual akan muncul di sini.</p>
+                  <div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-[11px]">
+                    <span class="text-slate-400">Tingkat: <strong class="text-slate-200">${c.difficulty}</strong></span>
+                    <button onclick="deleteCaseItem('${c.id}')" class="text-rose-400 hover:text-rose-300 font-semibold flex items-center gap-1">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Hapus Kasus
+                    </button>
+                  </div>
                 </div>
-              `}
-            ` : ''}
+              `;
+            }).join('')}
           </div>
         </div>
       `;
